@@ -283,8 +283,13 @@ pub fn parse_partial(spec: &Spec, input: &[String]) -> Result<ParseOutput, miett
         }
 
         if w == "--" {
-            enable_flags = false;
-            continue;
+            // First encountered "--" disables flag parsing.
+            if enable_flags {
+                enable_flags = false;
+                continue;
+            }
+            // Subsequent double dashes are treated as regular argument values (until the next
+            // restart token).
         }
 
         // long flags
@@ -1237,5 +1242,41 @@ mod tests {
         let task_arg = parsed.args.keys().find(|a| a.name == "task").unwrap();
         let value = parsed.args.get(task_arg).unwrap();
         assert_eq!(value.to_string(), "task2");
+    }
+
+    #[test]
+    fn test_capture_all_double_dashes() {
+        // Test that we capture all double dashes inside the 'args' variadic arg.
+        let run_cmd = SpecCommand::builder()
+            .name("run")
+            .arg(SpecArg::builder().name("args").var(true).build())
+            .build();
+        let mut cmd = SpecCommand::builder().name("test").build();
+        cmd.subcommands.insert("run".to_string(), run_cmd);
+
+        let spec = Spec {
+            name: "test".to_string(),
+            bin: "test".to_string(),
+            cmd,
+            ..Default::default()
+        };
+
+        // "test run -- --foo1 -- --foo2 -- --foo3" - we should capture two double dash values
+        // after the first discarded double dash.
+        let input = vec![
+            "test".to_string(),
+            "run".to_string(),
+            "--".to_string(),
+            "--foo1".to_string(),
+            "--".to_string(),
+            "--foo2".to_string(),
+            "--".to_string(),
+            "--foo3".to_string(),
+        ];
+        let parsed = parse(&spec, &input).unwrap();
+
+        let args_arg = parsed.args.keys().find(|a| a.name == "args").unwrap();
+        let value = parsed.args.get(args_arg).unwrap();
+        assert_eq!(value.to_string(), "--foo1 -- --foo2 -- --foo3");
     }
 }
